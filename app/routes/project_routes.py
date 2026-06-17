@@ -7,7 +7,8 @@ from fastapi import APIRouter, Request, Form, Depends, HTTPException
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, StreamingResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
-from groq import Groq
+from langchain_groq import ChatGroq
+from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 from app.config import settings, postgres_manager
 from app.db.models import Project, GeneratedFile
 from app.services.project_service import ProjectService
@@ -137,13 +138,17 @@ def stream_chat_endpoint(project_id: str, message: str):
 
     def event_generator():
         try:
-            # 1. Initialize Groq client
+            # 1. Initialize LangChain ChatGroq client
             api_key = settings.GROQ_API_KEY
             if not api_key:
                 yield f"data: {json.dumps({'error': 'GROQ_API_KEY is not configured.'})}\n\n"
                 return
 
-            client = Groq(api_key=api_key)
+            chat = ChatGroq(
+                model="llama-3.3-70b-versatile",
+                groq_api_key=api_key,
+                temperature=0.2
+            )
 
             # 2. Get chat history from DB
             history = ProjectService.get_project_messages(project_id)
@@ -155,22 +160,20 @@ def stream_chat_endpoint(project_id: str, message: str):
                 "Write your reply in clean, well-formatted Markdown blocks. Every technical specification you provide should be structured so that it can be appended to the technical README.md file directly."
             )
 
-            messages = [{"role": "system", "content": system_prompt}]
+            lc_messages = [SystemMessage(content=system_prompt)]
             for h in history:
-                messages.append({"role": h["role"], "content": h["content"]})
-            messages.append({"role": "user", "content": message})
+                if h["role"] == "user":
+                    lc_messages.append(HumanMessage(content=h["content"]))
+                else:
+                    lc_messages.append(AIMessage(content=h["content"]))
+            lc_messages.append(HumanMessage(content=message))
 
-            # 4. Request streaming completion from Groq using llama-3.3-70b-versatile
-            stream = client.chat.completions.create(
-                model="llama-3.3-70b-versatile",
-                messages=messages,
-                temperature=0.2,
-                stream=True
-            )
+            # 4. Request streaming completion from Groq using ChatGroq
+            stream = chat.stream(lc_messages)
 
             full_reply = ""
             for chunk in stream:
-                text = chunk.choices[0].delta.content
+                text = chunk.content
                 if text:
                     full_reply += text
                     yield f"data: {json.dumps({'chunk': text})}\n\n"
