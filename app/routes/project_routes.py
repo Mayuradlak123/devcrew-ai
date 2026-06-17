@@ -3,6 +3,9 @@ import logging
 import datetime
 import json
 import traceback
+import queue
+import threading
+from app.workflows.langgraph_workflow import run_langgraph_crew_workflow
 from fastapi import APIRouter, Request, Form, Depends, HTTPException
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, StreamingResponse, Response
 from fastapi.templating import Jinja2Templates
@@ -137,46 +140,42 @@ def stream_chat_endpoint(project_id: str, message: str):
         raise HTTPException(status_code=404, detail="Project not found.")
 
     def event_generator():
+        # Get chat history from DB
+        history = ProjectService.get_project_messages(project_id)
+        
+        token_queue = queue.Queue()
+        
+        def worker():
+            try:
+                run_langgraph_crew_workflow(
+                    project_id=project_id,
+                    message=message,
+                    history_messages=history,
+                    token_queue=token_queue
+                )
+            except Exception as e:
+                logger.error(f"Error in LangGraph workflow execution: {e}")
+            finally:
+                # Signal completion
+                token_queue.put(None)
+
+        # Start the workflow in a background thread
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+
+        full_reply = ""
         try:
-            # 1. Initialize LangChain ChatGroq client
-            api_key = settings.GROQ_API_KEY
-            if not api_key:
-                yield f"data: {json.dumps({'error': 'GROQ_API_KEY is not configured.'})}\n\n"
-                return
-
-            chat = ChatGroq(
-                model="llama-3.3-70b-versatile",
-                groq_api_key=api_key,
-                temperature=0.2
-            )
-
-            # 2. Get chat history from DB
-            history = ProjectService.get_project_messages(project_id)
-
-            # 3. Build message list for Groq API call
-            system_prompt = (
-                "You are an expert AI Technical Architect and Developer Assistant.\n"
-                "The user is asking questions or adding requirements for their system. Your job is to answer their query clearly, provide architecture suggestions, database design, API design, setup instructions, or code fragments.\n"
-                "Write your reply in clean, well-formatted Markdown blocks. Every technical specification you provide should be structured so that it can be appended to the technical README.md file directly."
-            )
-
-            lc_messages = [SystemMessage(content=system_prompt)]
-            for h in history:
-                if h["role"] == "user":
-                    lc_messages.append(HumanMessage(content=h["content"]))
-                else:
-                    lc_messages.append(AIMessage(content=h["content"]))
-            lc_messages.append(HumanMessage(content=message))
-
-            # 4. Request streaming completion from Groq using ChatGroq
-            stream = chat.stream(lc_messages)
-
-            full_reply = ""
-            for chunk in stream:
-                text = chunk.content
-                if text:
-                    full_reply += text
-                    yield f"data: {json.dumps({'chunk': text})}\n\n"
+            while True:
+                try:
+                    # Retrieve tokens with a timeout (90s)
+                    token = token_queue.get(timeout=90)
+                    if token is None:
+                        break
+                    full_reply += token
+                    yield f"data: {json.dumps({'chunk': token})}\n\n"
+                except queue.Empty:
+                    logger.warning("Stream queue read timed out.")
+                    break
 
             # 5. Save the User message and the full Assistant reply in the DB
             ProjectService.save_message(project_id, "user", message)
