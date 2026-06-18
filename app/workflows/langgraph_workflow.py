@@ -14,6 +14,12 @@ class AgentState(TypedDict):
     messages: Annotated[Sequence[BaseMessage], add_messages]
     project_id: str
     current_prompt: str
+    requirements_summary: str
+    architecture_design: str
+    review_feedback: str
+    review_passed: bool
+    iteration_count: int
+    compilation_output: str
 
 class QueueCallbackHandler(BaseCallbackHandler):
     def __init__(self, q: queue.Queue):
@@ -23,78 +29,181 @@ class QueueCallbackHandler(BaseCallbackHandler):
         if token:
             self.q.put(token)
 
-# Custom Node for CrewAI execution
-def call_crew_node(state: AgentState):
-    prompt = state["current_prompt"]
-    project_id = state["project_id"]
-    
-    # Fetch active token queue from registry
+# Helper to create LLM for graph nodes
+def get_node_llm(project_id: str):
     token_queue = active_queues.get(project_id)
     callbacks = [QueueCallbackHandler(token_queue)] if token_queue else []
     
     from app.config import settings
     api_key = settings.GROQ_API_KEY
     
-    # Instantiate LLM with streaming callbacks
-    llm = ChatGroq(
+    return ChatGroq(
         model="llama-3.3-70b-versatile",
         groq_api_key=api_key,
         temperature=0.2,
         streaming=True,
         callbacks=callbacks
     )
+
+# Node 1: Analyze Requirements
+def analyze_requirements_node(state: AgentState):
+    prompt = state["current_prompt"]
+    project_id = state["project_id"]
+    llm = get_node_llm(project_id)
     
-    # Define CrewAI Agents
+    analyst = Agent(
+        role="Requirements Analyst",
+        goal="Deconstruct and structure functional and non-functional requirements from raw prompts",
+        backstory="A detailed-oriented systems analyst skilled at converting vague user request prompts into precise requirements specifications.",
+        llm=llm,
+        verbose=True
+    )
+    
+    analysis_task = Task(
+        description=f"Analyze and summarize functional and non-functional requirements for: {prompt}",
+        expected_output="A list of functional constraints, core features, and user system requirements.",
+        agent=analyst
+    )
+    
+    crew = Crew(agents=[analyst], tasks=[analysis_task], verbose=True)
+    result = crew.kickoff()
+    
+    return {
+        "requirements_summary": str(result),
+        "iteration_count": 0
+    }
+
+# Node 2: Design Architecture
+def design_architecture_node(state: AgentState):
+    project_id = state["project_id"]
+    requirements = state["requirements_summary"]
+    feedback = state.get("review_feedback", "")
+    iteration = state.get("iteration_count", 0) + 1
+    llm = get_node_llm(project_id)
+    
     architect = Agent(
         role="Lead Technical Architect",
-        goal="Analyze requirements and design high-quality, scalable system architectures",
-        backstory="An expert technical architect with decades of experience designing database schemas, API specs, and system integrations.",
+        goal="Design database models, API specs, and technical system architectures",
+        backstory="A seasoned cloud architect who specializes in schema modeling, routing, scaling, and tech stack configurations.",
         llm=llm,
         verbose=True
     )
     
-    writer = Agent(
-        role="Senior Technical Spec Writer",
-        goal="Compile technical architectures into clean, comprehensive, and well-structured Markdown specification documents",
-        backstory="A seasoned documentation specialist who excels at organizing complex technical components into professional README.md structures.",
-        llm=llm,
-        verbose=True
-    )
-    
-    # Define Tasks
-    architect_task = Task(
-        description=f"Analyze the following requirements and design the system architecture. Prompt: {prompt}",
-        expected_output="Detailed system design including database schema suggestions and API design.",
+    desc = f"Design the system architecture based on these requirements:\n{requirements}"
+    if feedback:
+        desc += f"\n\nPlease address the following auditor feedback from iteration {iteration - 1}:\n{feedback}"
+        
+    design_task = Task(
+        description=desc,
+        expected_output="Technical design proposal listing database schema suggestions, API endpoints structure, and stack selection.",
         agent=architect
     )
     
-    write_task = Task(
-        description="Compile the architect's system design into a clean Markdown block format suitable for appending to a README.md file.",
-        expected_output="A structured markdown document containing the system specification details.",
-        agent=writer
-    )
+    crew = Crew(agents=[architect], tasks=[design_task], verbose=True)
+    result = crew.kickoff()
     
-    # Run Crew
-    crew = Crew(
-        agents=[architect, writer],
-        tasks=[architect_task, write_task],
-        process=Process.sequential,
+    return {
+        "architecture_design": str(result),
+        "iteration_count": iteration
+    }
+
+# Node 3: Review Specifications (Audit)
+def review_specifications_node(state: AgentState):
+    project_id = state["project_id"]
+    requirements = state["requirements_summary"]
+    design = state["architecture_design"]
+    iteration = state.get("iteration_count", 1)
+    llm = get_node_llm(project_id)
+    
+    auditor = Agent(
+        role="Senior Quality Auditor",
+        goal="Perform rigorous audits on requirements and architecture design to find gaps or security risks",
+        backstory="A safety and quality-focused reviewer who inspects database designs for normalization and APIs for RESTful correctness.",
+        llm=llm,
         verbose=True
     )
     
+    audit_task = Task(
+        description=f"Review the following requirements and architecture proposal:\n\nRequirements:\n{requirements}\n\nArchitecture Design:\n{design}",
+        expected_output="An audit assessment. If there are crucial issues, detail them. If the design is complete, output 'PASSED'.",
+        agent=auditor
+    )
+    
+    crew = Crew(agents=[auditor], tasks=[audit_task], verbose=True)
+    result = str(crew.kickoff()).strip()
+    
+    # Check if passed or maximum iterations reached to avoid infinite loops
+    passed = "PASSED" in result.upper() or iteration >= 2
+    feedback = "" if passed else result
+    
+    return {
+        "review_passed": passed,
+        "review_feedback": feedback
+    }
+
+# Node 4: Compile Specifications
+def compile_specifications_node(state: AgentState):
+    project_id = state["project_id"]
+    requirements = state["requirements_summary"]
+    design = state["architecture_design"]
+    llm = get_node_llm(project_id)
+    
+    writer = Agent(
+        role="Senior Technical Spec Writer",
+        goal="Compile system analysis and architectures into a professional, cohesive technical spec document",
+        backstory="A documentation engineering expert who organizes system components into structured markdown README layouts.",
+        llm=llm,
+        verbose=True
+    )
+    
+    write_task = Task(
+        description=f"Compile the system specifications into a single, cohesive Markdown block. Include the requirement summary and the architectural design.\n\nRequirements Summary:\n{requirements}\n\nArchitecture Design:\n{design}",
+        expected_output="A professional system specification README markdown block.",
+        agent=writer
+    )
+    
+    crew = Crew(agents=[writer], tasks=[write_task], verbose=True)
     result = crew.kickoff()
     
-    # Return updated messages state
     return {
+        "compilation_output": str(result),
         "messages": [AIMessage(content=str(result))]
     }
 
-# Build and compile graph with a global MemorySaver checkpointer
-workflow = StateGraph(AgentState)
-workflow.add_node("call_crew", call_crew_node)
-workflow.set_entry_point("call_crew")
-workflow.set_finish_point("call_crew")
+# Route rule after review
+def route_after_review(state: AgentState):
+    if state.get("review_passed", True):
+        return "compile"
+    else:
+        return "design"
 
+# Build the LangGraph State Graph
+workflow = StateGraph(AgentState)
+
+# Add Nodes
+workflow.add_node("analyze_requirements", analyze_requirements_node)
+workflow.add_node("design_architecture", design_architecture_node)
+workflow.add_node("review_specifications", review_specifications_node)
+workflow.add_node("compile_specifications", compile_specifications_node)
+
+# Set Entry and Edges
+workflow.set_entry_point("analyze_requirements")
+workflow.add_edge("analyze_requirements", "design_architecture")
+workflow.add_edge("design_architecture", "review_specifications")
+
+# Add Conditional Edge from Review
+workflow.add_conditional_edges(
+    "review_specifications",
+    route_after_review,
+    {
+        "compile": "compile_specifications",
+        "design": "design_architecture"
+    }
+)
+
+workflow.set_finish_point("compile_specifications")
+
+# Compile with global MemorySaver
 memory_store = MemorySaver()
 compiled_app = workflow.compile(checkpointer=memory_store)
 
@@ -106,7 +215,7 @@ def run_langgraph_crew_workflow(
     message: str,
     history_messages: list,
     token_queue: queue.Queue
-):
+) -> dict:
     """
     Executes the LangGraph compiled state machine with CrewAI in a thread-safe way.
     """
@@ -123,7 +232,7 @@ def run_langgraph_crew_workflow(
         lc_messages.append(HumanMessage(content=message))
         
         config = {"configurable": {"thread_id": project_id}}
-        compiled_app.invoke({
+        return compiled_app.invoke({
             "messages": lc_messages,
             "project_id": project_id,
             "current_prompt": message

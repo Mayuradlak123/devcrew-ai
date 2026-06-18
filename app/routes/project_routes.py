@@ -147,12 +147,28 @@ def stream_chat_endpoint(project_id: str, message: str):
         
         def worker():
             try:
-                run_langgraph_crew_workflow(
+                result_state = run_langgraph_crew_workflow(
                     project_id=project_id,
                     message=message,
                     history_messages=history,
                     token_queue=token_queue
                 )
+                if result_state:
+                    compilation = result_state.get("compilation_output", "")
+                    if compilation:
+                        appended_block = f"\n\n## Update ({datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')} UTC)\n\n{compilation}\n"
+                        try:
+                            with postgres_manager.get_session() as db:
+                                if db:
+                                    file_record = db.query(GeneratedFile).filter(
+                                        GeneratedFile.project_id == project_id,
+                                        GeneratedFile.path == "README.md"
+                                    ).first()
+                                    if file_record:
+                                        file_record.content = (file_record.content or "") + appended_block
+                                        db.commit()
+                        except Exception as db_err:
+                            logger.error(f"Error updating README file content in DB: {db_err}")
             except Exception as e:
                 logger.error(f"Error in LangGraph workflow execution: {e}")
             finally:
@@ -180,23 +196,6 @@ def stream_chat_endpoint(project_id: str, message: str):
             # 5. Save the User message and the full Assistant reply in the DB
             ProjectService.save_message(project_id, "user", message)
             ProjectService.save_message(project_id, "assistant", full_reply)
-
-            # 6. Format the appended block nicely
-            appended_block = f"\n\n## Update ({datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')} UTC)\n\n{full_reply}\n"
-
-            # 7. Update GeneratedFile record in DB
-            try:
-                with postgres_manager.get_session() as db:
-                    if db:
-                        file_record = db.query(GeneratedFile).filter(
-                            GeneratedFile.project_id == project_id,
-                            GeneratedFile.path == "README.md"
-                        ).first()
-                        if file_record:
-                            file_record.content = (file_record.content or "") + appended_block
-                            db.commit()
-            except Exception as db_err:
-                logger.error(f"Error updating README file content in DB: {db_err}")
 
             # Send done signal
             yield "data: {\"done\": true}\n\n"
