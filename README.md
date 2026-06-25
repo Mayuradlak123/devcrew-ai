@@ -2,7 +2,7 @@
 
 DevCrew-AI is an **Agent-to-Agent (A2A) Autonomous Multi-Agent Software Engineering Platform** designed to convert raw requirements into structured technical specifications and software plans. 
 
-Using collaborative agents powered by **CrewAI**, orchestrated via **LangGraph**, monitored using **LangSmith**, and accelerated with **Redis task queues** and **ChromaDB RAG context**, DevCrew-AI enables automated requirement analysis, architecture drafting, and planning.
+Using collaborative agents powered by **CrewAI** (orchestrated via **LangGraph**) or **Microsoft AutoGen**, monitored using **LangSmith**, and accelerated with **Redis task queues** and **ChromaDB RAG context**, DevCrew-AI enables automated requirement analysis, architecture drafting, and planning.
 
 ---
 
@@ -43,18 +43,34 @@ sequenceDiagram
     end
 ```
 
-### 1. Interactive Architect Spec Chat
-- The user collaborates with the **Lead Technical Architect Agent** in a responsive glassmorphic chat interface.
-- Conversational updates stream to the client in real-time using **Server-Sent Events (SSE)**.
-- Streamed responses append live to the markdown specification code panel.
-- All specifications and chat history are database-centric, saved in PostgreSQL (no local file writes on disk required).
+---
 
-### 2. Autonomous A2A Multi-Agent System (Underlying Framework)
-- **CrewAI**: Manages specialized software engineering agents (e.g., Requirement Analyst, Database Architect, Quality Assurance, DevOps).
-- **LangGraph**: Orchestrates complex cyclical workflows and conditional logic loops between agents.
-- **LangSmith**: Provides production-grade tracing, evaluation, and observability for monitoring complex multi-agent runs, LLM latency, and agent reasoning paths.
-- **Redis Queue**: Dispatches heavy simulation and code generation jobs to asynchronous background workers.
-- **ChromaDB**: Acts as the RAG layer, storing and retrieving documentation and architectural patterns to feed high-quality context to agents.
+## 🚀 Key Features & Capabilities
+
+### 1. Dual-Workflow Orchestration Toggle
+- **LangGraph + CrewAI**: Utilizes state graphs and specialized CrewAI agents (Requirements Analyst, Lead Architect, Quality Auditor, Spec Writer) to execute structured, cyclical cycles of design, audit, and compilation.
+- **Microsoft AutoGen**: Utilizes group chat managers and custom speaker selection routing to coordinate cooperative agent dialogue turns.
+- A seamless toggle in the frontend chat dashboard allows switching between the two orchestration backends on the fly.
+
+### 2. Real-Time Visual Workflow Stepper & Progress Log
+- Integrates a responsive visual stepper in the chat panel indicating the currently active phase:
+  1. **Analyze** (Requirements Analysis)
+  2. **Design** (System Architecture Design)
+  3. **Audit** (Quality Assurance & Review)
+  4. **Compile** (Cohesive Spec Document Compilation)
+- Animates the currently active agent step (pulse glow), highlights completed steps (emerald green), and signals errors in red.
+- Streams live, detailed agent execution dialogue turns (including custom headers like `🤖 **[Requirements Analyst]**:`) into the chat window, serving as a live visual execution log.
+
+### 3. System-Wide Circuit Breakers & Fail-Fast
+- Integrates the circuit breaker pattern to prevent cascading timeouts and resource exhaustion when downstream dependencies fail:
+  - `llm_circuit_breaker`: Monitors and protects external LLM APIs (Groq) against consecutive failures (e.g. invalid keys, budget limits).
+  - `db_circuit_breaker`: Safeguards database transactions and session writes (e.g. saving compilation spec files).
+  - `chroma_circuit_breaker`: Guards remote vector database connections.
+- Automatically trips open on consecutive errors, fail-fast rejecting subsequent requests with a descriptive cooldown message returned immediately to the frontend.
+
+### 4. Telemetry Opt-Out & Compatibility Patches
+- **Telemetry Bypass**: Programmatically disables CrewAI's default telemetry reporting to prevent long 30-second network timeouts when connecting from restricted environments.
+- **API Call Sanitization**: Monkey-patches crewAI caching to strip unsupported prompt-caching fields (such as `cache_breakpoint`) from system messages before passing them to the Groq API, resolving JSON parameter validation failures.
 
 ---
 

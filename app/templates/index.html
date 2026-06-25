@@ -90,15 +90,6 @@
                 <span class="text-xs text-slate-400 font-mono" id="currentProjectId"></span>
             </div>
             <div class="flex items-center gap-3">
-                <button class="bg-white/5 hover:bg-white/10 border border-white/10 text-white px-5 py-2.5 rounded-xl text-sm font-semibold cursor-pointer transition-all flex items-center gap-2 hidden" id="btnCopy" onclick="copyReadme()">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-brand-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
-                    </svg>
-                    <span>Copy Spec</span>
-                </button>
-                <button class="bg-gradient-to-r from-emerald-500 to-teal-600 hover:scale-105 border-none text-white px-5 py-2.5 rounded-xl text-sm font-semibold cursor-pointer transition-all shadow-[0_4px_12px_rgba(16,185,129,0.3)] hidden" id="btnDownload" onclick="downloadProject()">
-                    Download README.md
-                </button>
             </div>
         </header>
 
@@ -106,9 +97,57 @@
         <div class="grow overflow-hidden flex p-6 gap-6 hidden" id="workspaceContainer">
             <!-- Left: Chat Panel -->
             <div class="flex flex-col w-[450px] bg-slate-900/50 backdrop-blur-xl border border-white/5 rounded-2xl overflow-hidden h-full shrink-0">
-                <div class="px-6 py-4 border-b border-white/5 bg-slate-950/20 flex items-center gap-2">
-                    <span class="w-2.5 h-2.5 bg-brand-accent rounded-full animate-pulse"></span>
-                    <h3 class="font-semibold text-slate-100 text-sm">Specification Chat</h3>
+                <div class="px-6 py-4 border-b border-white/5 bg-slate-950/20 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 bg-brand-accent rounded-full animate-pulse"></span>
+                        <h3 class="font-semibold text-slate-100 text-sm">Specification Chat</h3>
+                    </div>
+                    <!-- Workflow Selection Toggle -->
+                    <div class="flex items-center gap-1 bg-white/[0.03] border border-white/10 rounded-lg p-0.5 text-[10px] font-semibold">
+                        <button id="btnWorkflowLanggraph" 
+                                class="px-2 py-1 rounded-md bg-brand-primary text-white transition-all cursor-pointer shadow-md font-bold" 
+                                onclick="setWorkflow('langgraph')">
+                            LangGraph
+                        </button>
+                        <button id="btnWorkflowAutogen" 
+                                class="px-2 py-1 rounded-md text-slate-400 hover:text-slate-200 transition-all cursor-pointer font-bold" 
+                                onclick="setWorkflow('autogen')">
+                            AutoGen
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- Workflow Stepper Progress Tracker (hidden by default) -->
+                <div id="workflowProgressTracker" class="hidden bg-slate-950/40 border-b border-white/5 px-6 py-3.5 flex flex-col gap-2">
+                    <div class="flex items-center justify-between text-xs font-semibold">
+                        <span class="text-brand-accent animate-pulse" id="trackerStatusText">Initializing workflow...</span>
+                        <span class="text-slate-500 font-mono text-[10px]" id="trackerWorkflowType">LangGraph</span>
+                    </div>
+                    <div class="flex items-center justify-between gap-1 mt-1.5 px-2 relative">
+                        <!-- Connecting Line Background -->
+                        <div class="absolute top-[5px] left-8 right-8 h-[2px] bg-slate-800 -z-10" id="trackerProgressLine"></div>
+                        
+                        <!-- Step 1: Analyst -->
+                        <div id="step-analyzing" class="flex-1 flex flex-col items-center gap-1.5 z-10">
+                            <div class="w-3 h-3 rounded-full bg-slate-700 transition-all duration-300 ring-4 ring-slate-900/50" id="step-analyzing-dot"></div>
+                            <span class="text-[9px] text-slate-500 font-bold uppercase tracking-wider" id="step-analyzing-label">Analyze</span>
+                        </div>
+                        <!-- Step 2: Architect -->
+                        <div id="step-designing" class="flex-1 flex flex-col items-center gap-1.5 z-10">
+                            <div class="w-3 h-3 rounded-full bg-slate-700 transition-all duration-300 ring-4 ring-slate-900/50" id="step-designing-dot"></div>
+                            <span class="text-[9px] text-slate-500 font-bold uppercase tracking-wider" id="step-designing-label">Design</span>
+                        </div>
+                        <!-- Step 3: Auditor -->
+                        <div id="step-auditing" class="flex-1 flex flex-col items-center gap-1.5 z-10">
+                            <div class="w-3 h-3 rounded-full bg-slate-700 transition-all duration-300 ring-4 ring-slate-900/50" id="step-auditing-dot"></div>
+                            <span class="text-[9px] text-slate-500 font-bold uppercase tracking-wider" id="step-auditing-label">Audit</span>
+                        </div>
+                        <!-- Step 4: Writer -->
+                        <div id="step-compiling" class="flex-1 flex flex-col items-center gap-1.5 z-10">
+                            <div class="w-3 h-3 rounded-full bg-slate-700 transition-all duration-300 ring-4 ring-slate-900/50" id="step-compiling-dot"></div>
+                            <span class="text-[9px] text-slate-500 font-bold uppercase tracking-wider" id="step-compiling-label">Compile</span>
+                        </div>
+                    </div>
                 </div>
                 
                 <!-- Chat Messages Scroll Area -->
@@ -128,14 +167,14 @@
                 </div>
             </div>
 
-            <!-- Right: Technical Specification README Viewer -->
+            <!-- Right: Technical Specification Viewer -->
             <div class="flex flex-col grow bg-slate-900/50 backdrop-blur-xl border border-white/5 rounded-2xl overflow-hidden h-full">
-                <div class="px-6 py-4 border-b border-white/5 bg-slate-950/20 flex justify-between items-center">
-                    <h3 class="font-semibold text-slate-100 text-sm">Technical Specification (README.md)</h3>
+                <div class="px-6 py-4 border-b border-white/5 bg-slate-950/20 flex justify-between items-center shrink-0">
+                    <h3 class="font-semibold text-slate-100 text-sm">Generated Technical Specifications</h3>
                 </div>
                 
-                <div class="grow overflow-auto bg-black/40 p-6 font-mono text-xs">
-                    <pre class="m-0 whitespace-pre-wrap"><code class="language-markdown" id="codeArea">Loading specifications...</code></pre>
+                <div class="grow overflow-y-auto bg-black/30 p-6 flex flex-col gap-6" id="specsContainer">
+                    <div class="text-xs text-slate-500 italic text-center py-8">No specifications generated yet.</div>
                 </div>
             </div>
         </div>
@@ -196,6 +235,23 @@
         let eventSource = null;
         let currentReadmeBaseContent = '';
         let projectIdToDelete = null;
+        let currentWorkflow = 'langgraph';
+
+        function setWorkflow(workflow) {
+            currentWorkflow = workflow;
+            const btnLanggraph = document.getElementById('btnWorkflowLanggraph');
+            const btnAutogen = document.getElementById('btnWorkflowAutogen');
+            
+            if (workflow === 'langgraph') {
+                btnLanggraph.className = "px-2 py-1 rounded-md bg-brand-primary text-white transition-all cursor-pointer shadow-md font-bold";
+                btnAutogen.className = "px-2 py-1 rounded-md text-slate-400 hover:text-slate-200 transition-all cursor-pointer font-bold";
+                showToast("Switched to LangGraph + CrewAI workflow.", "success");
+            } else {
+                btnLanggraph.className = "px-2 py-1 rounded-md text-slate-400 hover:text-slate-200 transition-all cursor-pointer font-bold";
+                btnAutogen.className = "px-2 py-1 rounded-md bg-brand-primary text-white transition-all cursor-pointer shadow-md font-bold";
+                showToast("Switched to Microsoft AutoGen workflow.", "success");
+            }
+        }
 
         function showToast(message, type = 'info') {
             const container = document.getElementById('toastContainer');
@@ -329,9 +385,20 @@
                 document.getElementById('currentProjectName').innerText = data.name;
                 document.getElementById('currentProjectId').innerText = "ID: " + data.id;
                 
-                // Show action buttons
-                document.getElementById('btnDownload').classList.remove('hidden');
-                document.getElementById('btnCopy').classList.remove('hidden');
+                // Render Technical Specification Cards
+                const specsContainer = document.getElementById('specsContainer');
+                specsContainer.innerHTML = '';
+                
+                if (data.files && data.files.length > 0) {
+                    data.files.forEach(file => {
+                        const card = createSpecCardHTML(file.id, file.path, file.content);
+                        specsContainer.appendChild(card);
+                    });
+                } else {
+                    specsContainer.innerHTML = `<div class="text-xs text-slate-500 italic text-center py-8">No specifications generated yet.</div>`;
+                }
+
+
 
                 // Render Chat Messages
                 const chatContainer = document.getElementById('chatMessages');
@@ -349,90 +416,89 @@
                 }
                 chatContainer.scrollTop = chatContainer.scrollHeight;
 
-                // Load generated README.md
-                if (data.files && data.files.length > 0) {
-                    const readme = data.files.find(f => f.path === "README.md");
-                    if (readme) {
-                        await loadReadmeContent(readme.id);
-                    }
-                } else {
-                    document.getElementById('codeArea').textContent = "No specifications generated yet.";
-                    currentReadmeBaseContent = '';
-                    updateReadmeActionButtons();
-                }
-
             } catch (err) {
                 console.error("Error loading chat details: ", err);
             }
         }
 
-        async function loadReadmeContent(fileId) {
-            try {
-                const res = await fetch(`/api/projects/${selectedProjectId}/files/${fileId}`);
-                if (!res.ok) return;
-                const data = await res.json();
-                const codeArea = document.getElementById('codeArea');
-                codeArea.textContent = data.content;
-                currentReadmeBaseContent = data.content;
-                Prism.highlightElement(codeArea);
-                updateReadmeActionButtons();
-            } catch (err) {
-                console.error("Failed to fetch README content: ", err);
+        function createSpecCardHTML(id, path, content, isDraft = false) {
+            const card = document.createElement('div');
+            card.className = "bg-white/[0.02] border border-white/5 rounded-xl p-4 flex flex-col gap-3 shadow-lg relative group";
+            if (isDraft) {
+                card.id = "draft-card";
+                card.classList.add("border-brand-primary/30", "bg-violet-950/10");
+            } else {
+                card.id = "file-card-" + id;
             }
+            
+            const escapedContent = escapeHTML(content);
+            const pathDisplay = escapeHTML(path);
+            
+            card.innerHTML = `
+                <div class="flex justify-between items-center border-b border-white/5 pb-2">
+                    <div class="flex items-center gap-2">
+                        <span class="w-1.5 h-1.5 ${isDraft ? 'bg-brand-primary animate-pulse' : 'bg-brand-accent'} rounded-full"></span>
+                        <span class="text-xs font-semibold text-slate-300 font-mono">${pathDisplay}</span>
+                    </div>
+                    ${isDraft ? `
+                        <span class="text-[10px] text-brand-primary animate-pulse font-bold">Drafting...</span>
+                    ` : `
+                        <div class="flex items-center gap-1.5">
+                            <button onclick="copyCardContent('${id}', this)" 
+                                    class="bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white px-2.5 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-all border border-white/5">
+                                <span>Copy</span>
+                            </button>
+                            <button onclick="downloadCardContent('${id}')" 
+                                    class="bg-gradient-to-r from-emerald-500/20 to-teal-600/20 hover:from-emerald-500/40 hover:to-teal-600/40 text-emerald-300 hover:text-emerald-200 px-2.5 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-all border border-emerald-500/20">
+                                Download
+                            </button>
+                        </div>
+                    `}
+                </div>
+                <div class="bg-black/30 p-4 rounded-lg font-mono text-xs overflow-auto max-h-[300px] border border-white/5">
+                    <pre class="m-0 whitespace-pre-wrap"><code class="language-markdown">${escapedContent}</code></pre>
+                </div>
+            `;
+            
+            // Highlight code block
+            setTimeout(() => {
+                const codeEl = card.querySelector('code');
+                if (codeEl) Prism.highlightElement(codeEl);
+            }, 0);
+            
+            return card;
         }
 
-        function updateReadmeActionButtons() {
-            const codeArea = document.getElementById('codeArea');
-            const content = codeArea ? codeArea.textContent.trim() : '';
-            const isBlank = !content || content === "Loading specifications..." || content === "No specifications generated yet." || content === "";
-
-            const btnDownload = document.getElementById('btnDownload');
-            const btnCopy = document.getElementById('btnCopy');
-
-            if (btnDownload) {
-                btnDownload.disabled = isBlank;
-                if (isBlank) {
-                    btnDownload.classList.add('opacity-40', 'cursor-not-allowed');
-                    btnDownload.classList.remove('hover:scale-105', 'active:scale-95');
-                } else {
-                    btnDownload.classList.remove('opacity-40', 'cursor-not-allowed');
-                    btnDownload.classList.add('hover:scale-105', 'active:scale-95');
-                }
-            }
-
-            if (btnCopy) {
-                btnCopy.disabled = isBlank;
-                if (isBlank) {
-                    btnCopy.classList.add('opacity-40', 'cursor-not-allowed');
-                    btnCopy.classList.remove('hover:bg-white/10');
-                } else {
-                    btnCopy.classList.remove('opacity-40', 'cursor-not-allowed');
-                    btnCopy.classList.add('hover:bg-white/10');
-                }
-            }
-        }
-
-        async function copyReadme() {
-            const codeArea = document.getElementById('codeArea');
+        async function copyCardContent(fileId, buttonEl) {
+            const card = document.getElementById("file-card-" + fileId);
+            if (!card) return;
+            const codeArea = card.querySelector('code');
             if (!codeArea) return;
             const content = codeArea.textContent;
-            const isBlank = !content || content === "No specifications generated yet." || content === "Loading specifications..." || content === "";
-            if (isBlank) return;
 
             try {
                 await navigator.clipboard.writeText(content);
-                const btnCopy = document.getElementById('btnCopy');
-                const btnSpan = btnCopy.querySelector('span');
+                const btnSpan = buttonEl.querySelector('span');
                 const originalText = btnSpan.innerText;
                 btnSpan.innerText = 'Copied!';
-                btnCopy.classList.add('bg-emerald-600/20', 'border-emerald-500/50');
+                buttonEl.classList.remove('bg-white/5', 'border-white/5');
+                buttonEl.classList.add('bg-emerald-600/20', 'border-emerald-500/50', 'text-emerald-300');
+                
                 setTimeout(() => {
                     btnSpan.innerText = originalText;
-                    btnCopy.classList.remove('bg-emerald-600/20', 'border-emerald-500/50');
+                    buttonEl.classList.remove('bg-emerald-600/20', 'border-emerald-500/50', 'text-emerald-300');
+                    buttonEl.classList.add('bg-white/5', 'border-white/5');
                 }, 2000);
+                showToast("Specification copied to clipboard.", "success");
             } catch (err) {
                 console.error("Failed to copy readme content: ", err);
+                showToast("Failed to copy content.", "error");
             }
+        }
+
+        function downloadCardContent(fileId) {
+            if (!selectedProjectId || !fileId) return;
+            window.location.href = `/api/projects/${selectedProjectId}/files/${fileId}/download`;
         }
 
         function closeDeleteModal() {
@@ -515,6 +581,39 @@
             return div;
         }
 
+        function updateWorkflowStep(stepName) {
+            const steps = ['analyzing', 'designing', 'auditing', 'compiling'];
+            const stepLabels = {
+                'analyzing': 'Requirements Analyst',
+                'designing': 'Lead Architect',
+                'auditing': 'Quality Auditor',
+                'compiling': 'Spec Writer'
+            };
+            
+            if (stepLabels[stepName]) {
+                document.getElementById('trackerStatusText').innerText = `Active Agent: ${stepLabels[stepName]}...`;
+            }
+            
+            let foundActive = false;
+            steps.forEach((step) => {
+                const dot = document.getElementById(`step-${step}-dot`);
+                const label = document.getElementById(`step-${step}-label`);
+                if (!dot || !label) return;
+                
+                if (step === stepName) {
+                    foundActive = true;
+                    dot.className = "w-3.5 h-3.5 rounded-full bg-brand-accent animate-pulse shadow-[0_0_12px_#22d3ee] transition-all duration-300 ring-4 ring-brand-accent/30";
+                    label.className = "text-[9px] text-brand-accent font-extrabold uppercase tracking-wider";
+                } else if (!foundActive) {
+                    dot.className = "w-3 h-3 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981] transition-all duration-300 ring-4 ring-emerald-500/20";
+                    label.className = "text-[9px] text-emerald-400 font-bold uppercase tracking-wider";
+                } else {
+                    dot.className = "w-3 h-3 rounded-full bg-slate-700 transition-all duration-300 ring-4 ring-slate-900/50";
+                    label.className = "text-[9px] text-slate-500 font-bold uppercase tracking-wider";
+                }
+            });
+        }
+
         async function sendChatMessage() {
             const input = document.getElementById('chatInput');
             const message = input.value.trim();
@@ -546,7 +645,36 @@
             const formattedTime = `${year}-${month}-${day} ${hours}:${minutes}:${seconds} UTC`;
             const appendHeader = `\n\n## Update (${formattedTime})\n\n`;
 
-            const sseUrl = `/api/projects/${selectedProjectId}/chat/stream?message=${encodeURIComponent(message)}`;
+            // Clear "No specifications" placeholder if present
+            const specsContainer = document.getElementById('specsContainer');
+            const placeholder = specsContainer.querySelector('.italic');
+            if (placeholder) {
+                placeholder.remove();
+            }
+
+            // Create and append active draft card to right panel specs list
+            const draftCard = createSpecCardHTML('', 'Specification Update (Drafting...)', '...', true);
+            specsContainer.appendChild(draftCard);
+            specsContainer.scrollTop = specsContainer.scrollHeight;
+
+            // Reset and show the workflow progress tracker
+            const tracker = document.getElementById('workflowProgressTracker');
+            document.getElementById('trackerWorkflowType').innerText = currentWorkflow === 'langgraph' ? 'LangGraph + CrewAI' : 'Microsoft AutoGen';
+            document.getElementById('trackerStatusText').innerText = "Initializing workflow...";
+            
+            // Reset all dots to inactive
+            const steps = ['analyzing', 'designing', 'auditing', 'compiling'];
+            steps.forEach(step => {
+                const dot = document.getElementById(`step-${step}-dot`);
+                const label = document.getElementById(`step-${step}-label`);
+                if (dot && label) {
+                    dot.className = "w-3 h-3 rounded-full bg-slate-700 transition-all duration-300 ring-4 ring-slate-900/50";
+                    label.className = "text-[9px] text-slate-500 font-bold uppercase tracking-wider";
+                }
+            });
+            tracker.classList.remove('hidden');
+
+            const sseUrl = `/api/projects/${selectedProjectId}/chat/stream?message=${encodeURIComponent(message)}&workflow=${currentWorkflow}`;
             
             eventSource = new EventSource(sseUrl);
 
@@ -554,6 +682,10 @@
                 try {
                     const data = JSON.parse(event.data);
                     
+                    if (data.status) {
+                        updateWorkflowStep(data.status);
+                    }
+
                     if (data.chunk) {
                         if (textContainer.textContent === '...') {
                             textContainer.textContent = '';
@@ -562,17 +694,18 @@
                         textContainer.textContent = accumulatedReply;
                         document.getElementById('chatMessages').scrollTop = document.getElementById('chatMessages').scrollHeight;
 
-                        // Also append live to the README viewer!
-                        const codeArea = document.getElementById('codeArea');
-                        if (codeArea) {
-                            codeArea.textContent = currentReadmeBaseContent + appendHeader + accumulatedReply;
-                            Prism.highlightElement(codeArea);
-                            updateReadmeActionButtons();
+                        // Also append live to the active draft card in the right panel!
+                        const draftCardCode = document.querySelector('#draft-card code');
+                        if (draftCardCode) {
+                            if (draftCardCode.textContent === '...') {
+                                draftCardCode.textContent = '';
+                            }
+                            draftCardCode.textContent = accumulatedReply;
                             
-                            // Scroll the README container to the bottom
-                            const readmeScrollContainer = codeArea.closest('.overflow-auto');
-                            if (readmeScrollContainer) {
-                                readmeScrollContainer.scrollTop = readmeScrollContainer.scrollHeight;
+                            // Scroll the draft card code container to the bottom
+                            const preContainer = draftCardCode.closest('.overflow-auto');
+                            if (preContainer) {
+                                preContainer.scrollTop = preContainer.scrollHeight;
                             }
                         }
                     }
@@ -581,13 +714,29 @@
                         eventSource.close();
                         eventSource = null;
                         
+                        // Set all to completed
+                        steps.forEach(step => {
+                            const dot = document.getElementById(`step-${step}-dot`);
+                            const label = document.getElementById(`step-${step}-label`);
+                            if (dot && label) {
+                                dot.className = "w-3 h-3 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981] transition-all duration-300 ring-4 ring-emerald-500/20";
+                                label.className = "text-[9px] text-emerald-400 font-bold uppercase tracking-wider";
+                            }
+                        });
+                        document.getElementById('trackerStatusText').innerText = "Workflow completed successfully!";
+                        
                         // Enable UI
                         input.disabled = false;
                         document.getElementById('btnSend').disabled = false;
                         input.focus();
                         
-                        // Reload README.md file spec container
+                        // Reload right panel to final version cards from DB
                         await reloadProjectFilesOnly();
+
+                        // Hide tracker after a delay
+                        setTimeout(() => {
+                            tracker.classList.add('hidden');
+                        }, 3000);
                     }
                     
                     if (data.error) {
@@ -597,6 +746,19 @@
                         input.disabled = false;
                         document.getElementById('btnSend').disabled = false;
                         showToast(`Error: ${data.error}`, 'error');
+                        
+                        // Highlight active dot as failed
+                        document.getElementById('trackerStatusText').innerText = "Workflow execution failed.";
+                        steps.forEach(step => {
+                            const dot = document.getElementById(`step-${step}-dot`);
+                            if (dot && dot.className.includes('bg-brand-accent')) {
+                                dot.className = "w-3.5 h-3.5 rounded-full bg-rose-500 shadow-[0_0_12px_#f43f5e] transition-all duration-300 ring-4 ring-rose-500/30";
+                            }
+                        });
+
+                        setTimeout(() => {
+                            tracker.classList.add('hidden');
+                        }, 4000);
                     }
                 } catch (e) {
                     console.error("Error parsing message chunk: ", e);
@@ -610,6 +772,7 @@
                 input.disabled = false;
                 document.getElementById('btnSend').disabled = false;
                 showToast("SSE connection error occurred.", "error");
+                tracker.classList.add('hidden');
             };
         }
 
@@ -619,20 +782,20 @@
                 if (!res.ok) return;
                 const data = await res.json();
                 
+                const specsContainer = document.getElementById('specsContainer');
+                specsContainer.innerHTML = '';
+                
                 if (data.files && data.files.length > 0) {
-                    const readme = data.files.find(f => f.path === "README.md");
-                    if (readme) {
-                        await loadReadmeContent(readme.id);
-                    }
+                    data.files.forEach(file => {
+                        const card = createSpecCardHTML(file.id, file.path, file.content);
+                        specsContainer.appendChild(card);
+                    });
+                } else {
+                    specsContainer.innerHTML = `<div class="text-xs text-slate-500 italic text-center py-8">No specifications generated yet.</div>`;
                 }
             } catch (err) {
                 console.error("Error reloading specs panel: ", err);
             }
-        }
-
-        function downloadProject() {
-            if (!selectedProjectId) return;
-            window.location.href = `/api/projects/${selectedProjectId}/download`;
         }
 
         function escapeHTML(str) {

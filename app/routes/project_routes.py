@@ -6,6 +6,8 @@ import traceback
 import queue
 import threading
 from app.workflows.langgraph_workflow import run_langgraph_crew_workflow
+from app.workflows.autogen_workflow import run_autogen_spec_workflow
+from app.utils.circuit_breaker import llm_circuit_breaker, db_circuit_breaker
 from fastapi import APIRouter, Request, Form, Depends, HTTPException
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, StreamingResponse, Response
 from fastapi.templating import Jinja2Templates
@@ -126,8 +128,41 @@ def download_project_endpoint(project_id: str):
         headers={"Content-Disposition": f"attachment; filename={filename}"}
     )
 
+@router.get("/api/projects/{project_id}/files/{file_id}/download")
+def download_file_endpoint(project_id: str, file_id: str):
+    """
+    API endpoint returning a specific generated file version as a file download.
+    """
+    content = None
+    path = "README.md"
+    try:
+        with postgres_manager.get_session() as db:
+            if db:
+                file_record = db.query(GeneratedFile).filter(
+                    GeneratedFile.project_id == project_id,
+                    GeneratedFile.id == file_id
+                ).first()
+                if file_record:
+                    content = file_record.content
+                    path = file_record.path
+    except Exception as e:
+        logger.error(f"Error reading file from DB for download: {e}")
+        
+    if content is None:
+        raise HTTPException(status_code=404, detail="File could not be found.")
+        
+    filename = f"{path.lower().replace(' ', '_').replace(':', '')}.md"
+    if not filename.endswith(".md"):
+        filename += ".md"
+        
+    return Response(
+        content=content,
+        media_type="text/markdown",
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
+
 @router.get("/api/projects/{project_id}/chat/stream")
-def stream_chat_endpoint(project_id: str, message: str):
+def stream_chat_endpoint(project_id: str, message: str, workflow: str = "langgraph"):
     """
     SSE endpoint to stream Groq chat response and update the README.md specification.
     """
@@ -147,30 +182,46 @@ def stream_chat_endpoint(project_id: str, message: str):
         
         def worker():
             try:
-                result_state = run_langgraph_crew_workflow(
-                    project_id=project_id,
-                    message=message,
-                    history_messages=history,
-                    token_queue=token_queue
-                )
-                if result_state:
-                    compilation = result_state.get("compilation_output", "")
-                    if compilation:
-                        appended_block = f"\n\n## Update ({datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')} UTC)\n\n{compilation}\n"
-                        try:
+                @llm_circuit_breaker
+                def execute_workflow():
+                    if workflow == "autogen":
+                        return run_autogen_spec_workflow(
+                            project_id=project_id,
+                            initial_prompt=message,
+                            api_key=settings.GROQ_API_KEY,
+                            token_queue=token_queue
+                        )
+                    else:
+                        result_state = run_langgraph_crew_workflow(
+                            project_id=project_id,
+                            message=message,
+                            history_messages=history,
+                            token_queue=token_queue
+                        )
+                        return result_state.get("compilation_output", "") if result_state else ""
+
+                compilation = execute_workflow()
+
+                if compilation:
+                    try:
+                        @db_circuit_breaker
+                        def save_compiled_file():
                             with postgres_manager.get_session() as db:
                                 if db:
-                                    file_record = db.query(GeneratedFile).filter(
-                                        GeneratedFile.project_id == project_id,
-                                        GeneratedFile.path == "README.md"
-                                    ).first()
-                                    if file_record:
-                                        file_record.content = (file_record.content or "") + appended_block
-                                        db.commit()
-                        except Exception as db_err:
-                            logger.error(f"Error updating README file content in DB: {db_err}")
+                                    new_file = GeneratedFile(
+                                        project_id=project_id,
+                                        path=f"Specification Update - {datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')} UTC",
+                                        content=compilation,
+                                        file_type="documentation"
+                                    )
+                                    db.add(new_file)
+                                    db.commit()
+                        save_compiled_file()
+                    except Exception as db_err:
+                        logger.error(f"Error saving new GeneratedFile version in DB: {db_err}")
             except Exception as e:
-                logger.error(f"Error in LangGraph workflow execution: {e}")
+                logger.error(f"Error in {workflow} workflow execution: {e}")
+                token_queue.put(e)
             finally:
                 # Signal completion
                 token_queue.put(None)
@@ -187,8 +238,15 @@ def stream_chat_endpoint(project_id: str, message: str):
                     token = token_queue.get(timeout=90)
                     if token is None:
                         break
-                    full_reply += token
-                    yield f"data: {json.dumps({'chunk': token})}\n\n"
+                    
+                    if isinstance(token, Exception):
+                        yield f"data: {json.dumps({'error': str(token)})}\n\n"
+                        break
+                    elif isinstance(token, dict):
+                        yield f"data: {json.dumps(token)}\n\n"
+                    else:
+                        full_reply += token
+                        yield f"data: {json.dumps({'chunk': token})}\n\n"
                 except queue.Empty:
                     logger.warning("Stream queue read timed out.")
                     break
@@ -205,7 +263,15 @@ def stream_chat_endpoint(project_id: str, message: str):
             logger.error(f"Error in chat streaming: {e}\n{tb}")
             yield f"data: {json.dumps({'error': str(e)})}\n\n"
 
-    return StreamingResponse(event_generator(), media_type="text/event-stream")
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no"
+        }
+    )
 
 @router.delete("/api/projects/{project_id}")
 def delete_project_endpoint(project_id: str):

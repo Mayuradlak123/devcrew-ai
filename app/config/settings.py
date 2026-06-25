@@ -1,4 +1,16 @@
 import os
+
+# Disable CrewAI telemetry to prevent connection timeout errors
+os.environ["OTEL_SDK_DISABLED"] = "true"
+os.environ["CREWAI_TELEMETRY_OPT_OUT"] = "true"
+
+# Monkey-patch crewAI to prevent cache_breakpoint injection which fails on Groq API
+try:
+    import crewai.llms.cache as _crewai_cache
+    _crewai_cache.mark_cache_breakpoint = lambda msg: msg
+except Exception:
+    pass
+
 from dotenv import load_dotenv
 
 # Load env file

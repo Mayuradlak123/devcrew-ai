@@ -1,12 +1,14 @@
 import logging
 import queue
+import time
 from typing import Annotated, Sequence, TypedDict
 from langchain_core.messages import BaseMessage, SystemMessage, HumanMessage, AIMessage
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_groq import ChatGroq
 from langgraph.graph import StateGraph, add_messages
 from langgraph.checkpoint.memory import MemorySaver
-from crewai import Agent, Crew, Task, Process
+from crewai import Agent, Crew, Task, Process, LLM
+from app.config import settings
 
 logger = logging.getLogger("agent_system")
 
@@ -33,15 +35,13 @@ class QueueCallbackHandler(BaseCallbackHandler):
 def get_node_llm(project_id: str):
     token_queue = active_queues.get(project_id)
     callbacks = [QueueCallbackHandler(token_queue)] if token_queue else []
-    
-    from app.config import settings
     api_key = settings.GROQ_API_KEY
     
-    return ChatGroq(
-        model="llama-3.3-70b-versatile",
-        groq_api_key=api_key,
+    return LLM(
+        model="groq/llama-3.3-70b-versatile",
+        api_key=api_key,
         temperature=0.2,
-        streaming=True,
+        base_url="https://api.groq.com/openai/v1",
         callbacks=callbacks
     )
 
@@ -49,6 +49,13 @@ def get_node_llm(project_id: str):
 def analyze_requirements_node(state: AgentState):
     prompt = state["current_prompt"]
     project_id = state["project_id"]
+    
+    # Notify start of analyzing state
+    token_queue = active_queues.get(project_id)
+    if token_queue:
+        token_queue.put({"status": "analyzing"})
+        token_queue.put("\n\n🤖 **[Requirements Analyst]**:\n")
+        
     llm = get_node_llm(project_id)
     
     analyst = Agent(
@@ -68,6 +75,15 @@ def analyze_requirements_node(state: AgentState):
     crew = Crew(agents=[analyst], tasks=[analysis_task], verbose=True)
     result = crew.kickoff()
     
+    # Stream result to the queue in simulated real-time chunks
+    token_queue = active_queues.get(project_id)
+    if token_queue:
+        content = str(result)
+        chunk_size = 20
+        for i in range(0, len(content), chunk_size):
+            token_queue.put(content[i:i+chunk_size])
+            time.sleep(0.01)
+            
     return {
         "requirements_summary": str(result),
         "iteration_count": 0
@@ -79,6 +95,13 @@ def design_architecture_node(state: AgentState):
     requirements = state["requirements_summary"]
     feedback = state.get("review_feedback", "")
     iteration = state.get("iteration_count", 0) + 1
+    
+    # Notify start of designing state
+    token_queue = active_queues.get(project_id)
+    if token_queue:
+        token_queue.put({"status": "designing", "iteration": iteration})
+        token_queue.put(f"\n\n🤖 **[Lead Technical Architect (Iteration {iteration})]**:\n")
+        
     llm = get_node_llm(project_id)
     
     architect = Agent(
@@ -102,6 +125,15 @@ def design_architecture_node(state: AgentState):
     crew = Crew(agents=[architect], tasks=[design_task], verbose=True)
     result = crew.kickoff()
     
+    # Stream result to the queue in simulated real-time chunks
+    token_queue = active_queues.get(project_id)
+    if token_queue:
+        content = str(result)
+        chunk_size = 20
+        for i in range(0, len(content), chunk_size):
+            token_queue.put(content[i:i+chunk_size])
+            time.sleep(0.01)
+            
     return {
         "architecture_design": str(result),
         "iteration_count": iteration
@@ -113,6 +145,13 @@ def review_specifications_node(state: AgentState):
     requirements = state["requirements_summary"]
     design = state["architecture_design"]
     iteration = state.get("iteration_count", 1)
+    
+    # Notify start of auditing state
+    token_queue = active_queues.get(project_id)
+    if token_queue:
+        token_queue.put({"status": "auditing"})
+        token_queue.put("\n\n🤖 **[Senior Quality Auditor]**:\n")
+        
     llm = get_node_llm(project_id)
     
     auditor = Agent(
@@ -132,6 +171,15 @@ def review_specifications_node(state: AgentState):
     crew = Crew(agents=[auditor], tasks=[audit_task], verbose=True)
     result = str(crew.kickoff()).strip()
     
+    # Stream result to the queue in simulated real-time chunks
+    token_queue = active_queues.get(project_id)
+    if token_queue:
+        content = result
+        chunk_size = 20
+        for i in range(0, len(content), chunk_size):
+            token_queue.put(content[i:i+chunk_size])
+            time.sleep(0.01)
+            
     # Check if passed or maximum iterations reached to avoid infinite loops
     passed = "PASSED" in result.upper() or iteration >= 2
     feedback = "" if passed else result
@@ -146,6 +194,13 @@ def compile_specifications_node(state: AgentState):
     project_id = state["project_id"]
     requirements = state["requirements_summary"]
     design = state["architecture_design"]
+    
+    # Notify start of compiling state
+    token_queue = active_queues.get(project_id)
+    if token_queue:
+        token_queue.put({"status": "compiling"})
+        token_queue.put("\n\n🤖 **[Senior Technical Spec Writer]**:\n")
+        
     llm = get_node_llm(project_id)
     
     writer = Agent(
@@ -165,6 +220,15 @@ def compile_specifications_node(state: AgentState):
     crew = Crew(agents=[writer], tasks=[write_task], verbose=True)
     result = crew.kickoff()
     
+    # Stream result to the queue in simulated real-time chunks
+    token_queue = active_queues.get(project_id)
+    if token_queue:
+        content = str(result)
+        chunk_size = 20
+        for i in range(0, len(content), chunk_size):
+            token_queue.put(content[i:i+chunk_size])
+            time.sleep(0.01)
+            
     return {
         "compilation_output": str(result),
         "messages": [AIMessage(content=str(result))]
