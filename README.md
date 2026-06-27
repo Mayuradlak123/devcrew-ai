@@ -101,6 +101,22 @@ To prevent the application from crashing, hanging, or spamming external APIs whe
 
 ---
 
+## 💾 Persistent Checkpointing & Caching System
+
+To ensure production-level durability and low latencies, DevCrew-AI integrates advanced checkpointing and caching layers:
+
+### 1. Persistent State Checkpointer (`PostgresSaver`)
+- **How it works**: Replaces the default in-memory `MemorySaver`. When running the LangGraph workflow, execution checkpoints are persisted to a PostgreSQL connection pool (`psycopg_pool.ConnectionPool` with `autocommit=True` and `row_factory=dict_row`).
+- **Resilience**: Even if the FastAPI server crashes or restarts mid-workflow, all execution histories, thread messages, and node progress are fully preserved and can be resumed seamlessly.
+
+### 2. Two-Tier Hybrid LLM Caching
+To minimize external API costs and latency, the platform uses a hybrid caching layer:
+- **Tier 1: Redis Exact-Match Cache (`CustomRedisCache`)**: Intercepts identical prompts and returns cached responses instantly from Redis (< 1ms). Cached keys expire after 7 days.
+- **Tier 2: Chroma Remote Semantic Cache (`ChromaSemanticCache`)**: If an exact match is not found in Redis, the cache queries your remote ChromaDB server for semantically similar prompts (distance threshold `0.35`).
+  - **Memory Optimization**: Vector embeddings and similarity calculations are processed *remotely* on the ChromaDB cloud. This bypasses client-side PyTorch/transformers imports entirely, preventing virtual memory errors (`WinError 1455`) on local development machines.
+
+---
+
 ## 🛠️ Getting Started & Setup
 
 1. **Setup Env Variables**:
