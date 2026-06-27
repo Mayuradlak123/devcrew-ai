@@ -3,10 +3,11 @@ import queue
 import time
 from typing import Annotated, Sequence, TypedDict
 from langchain_core.messages import BaseMessage, SystemMessage, HumanMessage, AIMessage
-from langchain_core.callbacks import BaseCallbackHandler
-from langchain_groq import ChatGroq
 from langgraph.graph import StateGraph, add_messages
-from langgraph.checkpoint.memory import MemorySaver
+from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.config import get_stream_writer
+from psycopg_pool import ConnectionPool
+from psycopg.rows import dict_row
 from crewai import Agent, Crew, Task, Process, LLM
 from app.config import settings
 
@@ -23,40 +24,28 @@ class AgentState(TypedDict):
     iteration_count: int
     compilation_output: str
 
-class QueueCallbackHandler(BaseCallbackHandler):
-    def __init__(self, q: queue.Queue):
-        self.q = q
-        
-    def on_llm_new_token(self, token: str, **kwargs) -> None:
-        if token:
-            self.q.put(token)
-
 # Helper to create LLM for graph nodes
-def get_node_llm(project_id: str):
-    token_queue = active_queues.get(project_id)
-    callbacks = [QueueCallbackHandler(token_queue)] if token_queue else []
+def get_node_llm():
     api_key = settings.GROQ_API_KEY
     
     return LLM(
         model="groq/llama-3.3-70b-versatile",
         api_key=api_key,
         temperature=0.2,
-        base_url="https://api.groq.com/openai/v1",
-        callbacks=callbacks
+        base_url="https://api.groq.com/openai/v1"
     )
 
 # Node 1: Analyze Requirements
 def analyze_requirements_node(state: AgentState):
     prompt = state["current_prompt"]
-    project_id = state["project_id"]
     
     # Notify start of analyzing state
-    token_queue = active_queues.get(project_id)
-    if token_queue:
-        token_queue.put({"status": "analyzing"})
-        token_queue.put("\n\n🤖 **[Requirements Analyst]**:\n")
+    writer = get_stream_writer()
+    if writer:
+        writer({"status": "analyzing"})
+        writer({"chunk": "\n\n🤖 **[Requirements Analyst]**:\n"})
         
-    llm = get_node_llm(project_id)
+    llm = get_node_llm()
     
     analyst = Agent(
         role="Requirements Analyst",
@@ -75,13 +64,12 @@ def analyze_requirements_node(state: AgentState):
     crew = Crew(agents=[analyst], tasks=[analysis_task], verbose=True)
     result = crew.kickoff()
     
-    # Stream result to the queue in simulated real-time chunks
-    token_queue = active_queues.get(project_id)
-    if token_queue:
+    # Stream result in simulated real-time chunks
+    if writer:
         content = str(result)
         chunk_size = 20
         for i in range(0, len(content), chunk_size):
-            token_queue.put(content[i:i+chunk_size])
+            writer({"chunk": content[i:i+chunk_size]})
             time.sleep(0.01)
             
     return {
@@ -91,18 +79,17 @@ def analyze_requirements_node(state: AgentState):
 
 # Node 2: Design Architecture
 def design_architecture_node(state: AgentState):
-    project_id = state["project_id"]
     requirements = state["requirements_summary"]
     feedback = state.get("review_feedback", "")
     iteration = state.get("iteration_count", 0) + 1
     
     # Notify start of designing state
-    token_queue = active_queues.get(project_id)
-    if token_queue:
-        token_queue.put({"status": "designing", "iteration": iteration})
-        token_queue.put(f"\n\n🤖 **[Lead Technical Architect (Iteration {iteration})]**:\n")
+    writer = get_stream_writer()
+    if writer:
+        writer({"status": "designing", "iteration": iteration})
+        writer({"chunk": f"\n\n🤖 **[Lead Technical Architect (Iteration {iteration})]**:\n"})
         
-    llm = get_node_llm(project_id)
+    llm = get_node_llm()
     
     architect = Agent(
         role="Lead Technical Architect",
@@ -125,13 +112,12 @@ def design_architecture_node(state: AgentState):
     crew = Crew(agents=[architect], tasks=[design_task], verbose=True)
     result = crew.kickoff()
     
-    # Stream result to the queue in simulated real-time chunks
-    token_queue = active_queues.get(project_id)
-    if token_queue:
+    # Stream result in simulated real-time chunks
+    if writer:
         content = str(result)
         chunk_size = 20
         for i in range(0, len(content), chunk_size):
-            token_queue.put(content[i:i+chunk_size])
+            writer({"chunk": content[i:i+chunk_size]})
             time.sleep(0.01)
             
     return {
@@ -141,18 +127,17 @@ def design_architecture_node(state: AgentState):
 
 # Node 3: Review Specifications (Audit)
 def review_specifications_node(state: AgentState):
-    project_id = state["project_id"]
     requirements = state["requirements_summary"]
     design = state["architecture_design"]
     iteration = state.get("iteration_count", 1)
     
     # Notify start of auditing state
-    token_queue = active_queues.get(project_id)
-    if token_queue:
-        token_queue.put({"status": "auditing"})
-        token_queue.put("\n\n🤖 **[Senior Quality Auditor]**:\n")
+    writer = get_stream_writer()
+    if writer:
+        writer({"status": "auditing"})
+        writer({"chunk": "\n\n🤖 **[Senior Quality Auditor]**:\n"})
         
-    llm = get_node_llm(project_id)
+    llm = get_node_llm()
     
     auditor = Agent(
         role="Senior Quality Auditor",
@@ -171,13 +156,12 @@ def review_specifications_node(state: AgentState):
     crew = Crew(agents=[auditor], tasks=[audit_task], verbose=True)
     result = str(crew.kickoff()).strip()
     
-    # Stream result to the queue in simulated real-time chunks
-    token_queue = active_queues.get(project_id)
-    if token_queue:
+    # Stream result in simulated real-time chunks
+    if writer:
         content = result
         chunk_size = 20
         for i in range(0, len(content), chunk_size):
-            token_queue.put(content[i:i+chunk_size])
+            writer({"chunk": content[i:i+chunk_size]})
             time.sleep(0.01)
             
     # Check if passed or maximum iterations reached to avoid infinite loops
@@ -191,19 +175,18 @@ def review_specifications_node(state: AgentState):
 
 # Node 4: Compile Specifications
 def compile_specifications_node(state: AgentState):
-    project_id = state["project_id"]
     requirements = state["requirements_summary"]
     design = state["architecture_design"]
     
     # Notify start of compiling state
-    token_queue = active_queues.get(project_id)
-    if token_queue:
-        token_queue.put({"status": "compiling"})
-        token_queue.put("\n\n🤖 **[Senior Technical Spec Writer]**:\n")
+    writer = get_stream_writer()
+    if writer:
+        writer({"status": "compiling"})
+        writer({"chunk": "\n\n🤖 **[Senior Technical Spec Writer]**:\n"})
         
-    llm = get_node_llm(project_id)
+    llm = get_node_llm()
     
-    writer = Agent(
+    writer_agent = Agent(
         role="Senior Technical Spec Writer",
         goal="Compile system analysis and architectures into a professional, cohesive technical spec document",
         backstory="A documentation engineering expert who organizes system components into structured markdown README layouts.",
@@ -214,19 +197,18 @@ def compile_specifications_node(state: AgentState):
     write_task = Task(
         description=f"Compile the system specifications into a single, cohesive Markdown block. Include the requirement summary and the architectural design.\n\nRequirements Summary:\n{requirements}\n\nArchitecture Design:\n{design}",
         expected_output="A professional system specification README markdown block.",
-        agent=writer
+        agent=writer_agent
     )
     
-    crew = Crew(agents=[writer], tasks=[write_task], verbose=True)
+    crew = Crew(agents=[writer_agent], tasks=[write_task], verbose=True)
     result = crew.kickoff()
     
-    # Stream result to the queue in simulated real-time chunks
-    token_queue = active_queues.get(project_id)
-    if token_queue:
+    # Stream result in simulated real-time chunks
+    if writer:
         content = str(result)
         chunk_size = 20
         for i in range(0, len(content), chunk_size):
-            token_queue.put(content[i:i+chunk_size])
+            writer({"chunk": content[i:i+chunk_size]})
             time.sleep(0.01)
             
     return {
@@ -264,15 +246,32 @@ workflow.add_conditional_edges(
         "design": "design_architecture"
     }
 )
-
 workflow.set_finish_point("compile_specifications")
 
-# Compile with global MemorySaver
-memory_store = MemorySaver()
-compiled_app = workflow.compile(checkpointer=memory_store)
+# Create unopened connection pool for PostgresSaver checkpointer
+db_url = settings.POSTGRES_URL
+if not db_url:
+    db_url = f"postgresql://{settings.POSTGRES_USER}:{settings.POSTGRES_PASSWORD}@{settings.POSTGRES_HOST}:{settings.POSTGRES_PORT}/{settings.POSTGRES_DB}"
 
-# Global registry to pass token queues to the agent node dynamically
-active_queues = {}
+pool = ConnectionPool(
+    conninfo=db_url,
+    max_size=10,
+    open=False,
+    kwargs={"autocommit": True, "row_factory": dict_row}
+)
+
+checkpointer = PostgresSaver(pool)
+compiled_app = workflow.compile(checkpointer=checkpointer)
+
+def init_postgres_checkpointer():
+    """Initializes the ConnectionPool and verifies Postgres checkpointer tables."""
+    try:
+        logger.info("Opening PostgresSaver checkpointer connection pool...")
+        pool.open()
+        checkpointer.setup()
+        logger.info("PostgresSaver checkpointer tables verified/created successfully.")
+    except Exception as e:
+        logger.error(f"Failed to initialize PostgresSaver checkpointer: {e}")
 
 def run_langgraph_crew_workflow(
     project_id: str,
@@ -283,25 +282,35 @@ def run_langgraph_crew_workflow(
     """
     Executes the LangGraph compiled state machine with CrewAI in a thread-safe way.
     """
-    # Register active queue
-    active_queues[project_id] = token_queue
-    try:
-        # Build initial messages array
-        lc_messages = []
-        for m in history_messages:
-            if m["role"] == "user":
-                lc_messages.append(HumanMessage(content=m["content"]))
-            else:
-                lc_messages.append(AIMessage(content=m["content"]))
-        lc_messages.append(HumanMessage(content=message))
-        
-        config = {"configurable": {"thread_id": project_id}}
-        return compiled_app.invoke({
-            "messages": lc_messages,
-            "project_id": project_id,
-            "current_prompt": message
-        }, config=config)
-    finally:
-        # Clean up queue registration
-        if project_id in active_queues:
-            del active_queues[project_id]
+    # Build initial messages array
+    lc_messages = []
+    for m in history_messages:
+        if m["role"] == "user":
+            lc_messages.append(HumanMessage(content=m["content"]))
+        else:
+            lc_messages.append(AIMessage(content=m["content"]))
+    lc_messages.append(HumanMessage(content=message))
+    
+    config = {"configurable": {"thread_id": project_id}}
+    initial_state = {
+        "messages": lc_messages,
+        "project_id": project_id,
+        "current_prompt": message
+    }
+    
+    compilation_output = ""
+    
+    # Run the compiled StateGraph stream using updates and custom writer events
+    for namespace, data in compiled_app.stream(initial_state, config=config, stream_mode=["updates", "custom"]):
+        if namespace == "custom":
+            if "status" in data:
+                token_queue.put({"status": data["status"]})
+            if "chunk" in data:
+                token_queue.put(data["chunk"])
+        elif namespace == "updates":
+            if "compile_specifications" in data:
+                compilation_output = data["compile_specifications"].get("compilation_output", "")
+                
+    return {
+        "compilation_output": compilation_output
+    }

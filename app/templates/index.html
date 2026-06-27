@@ -158,10 +158,10 @@
                 <!-- Chat Input area -->
                 <div class="p-4 border-t border-white/5 bg-slate-950/20 flex gap-2 items-center">
                     <input type="text" id="chatInput" placeholder="Add specifications or ask details..." 
-                           class="grow bg-white/[0.03] border border-white/10 focus:border-brand-primary p-3 rounded-xl text-white font-sans text-sm outline-none transition-all"
+                           class="grow bg-white/[0.03] border border-white/10 focus:border-brand-primary p-3 rounded-xl text-white font-sans text-sm outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                            onkeypress="handleKeyPress(event)">
                     <button id="btnSend" onclick="sendChatMessage()" 
-                            class="bg-gradient-to-r from-brand-primary to-violet-600 hover:scale-105 border-none text-white px-4 py-3 rounded-xl text-sm font-bold cursor-pointer transition-all shadow-lg">
+                            class="bg-gradient-to-r from-brand-primary to-violet-600 hover:scale-105 border-none text-white px-4 py-3 rounded-xl text-sm font-bold cursor-pointer transition-all shadow-lg disabled:opacity-50 disabled:pointer-events-none disabled:scale-100 disabled:cursor-not-allowed">
                         Send
                     </button>
                 </div>
@@ -556,7 +556,7 @@
             }
         });
 
-        function appendChatBubble(role, content) {
+        function appendChatBubble(role, content, isTyping = false) {
             const chatContainer = document.getElementById('chatMessages');
             const div = document.createElement('div');
             
@@ -570,10 +570,24 @@
                 `;
             } else {
                 div.className = 'flex flex-col items-start gap-1';
-                div.innerHTML = `
-                    <div class="bg-white/[0.04] border border-white/5 px-4 py-2.5 rounded-2xl rounded-tl-none max-w-[85%] text-sm leading-relaxed text-slate-100 whitespace-pre-wrap">${escapeHTML(content)}</div>
-                    <span class="text-[9px] text-brand-accent pl-1">Assistant</span>
-                `;
+                if (isTyping) {
+                    div.innerHTML = `
+                        <div class="bg-white/[0.04] border border-white/5 px-4 py-2.5 rounded-2xl rounded-tl-none max-w-[85%] text-sm leading-relaxed text-slate-100">
+                            <div class="typing-indicator flex items-center gap-1.5 py-1">
+                                <span class="w-1.5 h-1.5 bg-brand-accent rounded-full animate-bounce" style="animation-delay: 0ms"></span>
+                                <span class="w-1.5 h-1.5 bg-brand-accent rounded-full animate-bounce" style="animation-delay: 150ms"></span>
+                                <span class="w-1.5 h-1.5 bg-brand-accent rounded-full animate-bounce" style="animation-delay: 300ms"></span>
+                            </div>
+                            <div class="whitespace-pre-wrap hidden"></div>
+                        </div>
+                        <span class="text-[9px] text-brand-accent pl-1">Assistant</span>
+                    `;
+                } else {
+                    div.innerHTML = `
+                        <div class="bg-white/[0.04] border border-white/5 px-4 py-2.5 rounded-2xl rounded-tl-none max-w-[85%] text-sm leading-relaxed text-slate-100 whitespace-pre-wrap">${escapeHTML(content)}</div>
+                        <span class="text-[9px] text-brand-accent pl-1">Assistant</span>
+                    `;
+                }
             }
             
             chatContainer.appendChild(div);
@@ -628,8 +642,9 @@
             appendChatBubble('user', message);
 
             // Append assistant streaming bubble
-            const assistantBubble = appendChatBubble('assistant', '...');
+            const assistantBubble = appendChatBubble('assistant', '', true);
             const textContainer = assistantBubble.querySelector('.whitespace-pre-wrap');
+            const typingIndicator = assistantBubble.querySelector('.typing-indicator');
 
             // Establish real-time SSE stream connection
             let accumulatedReply = '';
@@ -687,8 +702,9 @@
                     }
 
                     if (data.chunk) {
-                        if (textContainer.textContent === '...') {
-                            textContainer.textContent = '';
+                        if (typingIndicator && !typingIndicator.classList.contains('hidden')) {
+                            typingIndicator.classList.add('hidden');
+                            textContainer.classList.remove('hidden');
                         }
                         accumulatedReply += data.chunk;
                         textContainer.textContent = accumulatedReply;
@@ -742,6 +758,8 @@
                     if (data.error) {
                         eventSource.close();
                         eventSource = null;
+                        if (typingIndicator) typingIndicator.classList.add('hidden');
+                        textContainer.classList.remove('hidden');
                         textContainer.innerHTML = `<span class="text-rose-400">Error: ${escapeHTML(data.error)}</span>`;
                         input.disabled = false;
                         document.getElementById('btnSend').disabled = false;
@@ -769,6 +787,9 @@
                 console.error("SSE stream errored: ", e);
                 eventSource.close();
                 eventSource = null;
+                if (typingIndicator) typingIndicator.classList.add('hidden');
+                textContainer.classList.remove('hidden');
+                textContainer.innerHTML = `<span class="text-rose-400">Connection error occurred.</span>`;
                 input.disabled = false;
                 document.getElementById('btnSend').disabled = false;
                 showToast("SSE connection error occurred.", "error");
